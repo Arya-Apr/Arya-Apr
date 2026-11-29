@@ -12,7 +12,7 @@
 
 <img src="https://raw.githubusercontent.com/Arya-Apr/Arya-Apr/main/assets/stats.svg" alt="Proof points: 85.7% routing accuracy for Atlas against a 42.9% baseline; 88.7% less bandwidth for AEO than raw central control; 500+ employees on the HRMS I delivered; three degrees: a bachelor's and two master's" width="100%">
 
-<b>Start here →</b> <a href="https://github.com/Arya-Apr/Adaptive-Retrieval-Router">Atlas</a> · <a href="https://github.com/Arya-Apr/AEO/tree/updated-aeo-26/06">AEO</a> · <a href="https://gitlab.com/arya49/project-entitle">Entitle</a> · <a href="https://github.com/Arya-Apr/InsureIt">InsureIt</a> · <a href="https://github.com/Arya-Apr/sweet_hunt_kafka">SweetHunt</a>
+<b>Start here →</b> <a href="https://github.com/Arya-Apr/Adaptive-Retrieval-Router">Atlas</a> · <a href="https://github.com/Arya-Apr/AEO/tree/updated-aeo-26/06">AEO</a> · <a href="https://github.com/Arya-Apr/Project-Entitle">Entitle</a> · <a href="https://github.com/Arya-Apr/InsureIt">InsureIt</a> · <a href="https://github.com/Arya-Apr/sweet_hunt_kafka">SweetHunt</a>
 
 <img src="https://raw.githubusercontent.com/Arya-Apr/Arya-Apr/main/assets/divider.svg" alt="" width="100%">
 
@@ -24,7 +24,7 @@ Hi, I'm **Arya** 👋 a software engineer in Dublin who builds AI systems you ca
 
 I like the unglamorous parts of building with AI: deterministic rules where the answer has to be exact, a human in the loop when the model is unsure, and a baseline to beat so I know the thing actually works. Put differently: if it isn't measured, it's a demo.
 
-- 🔭 **Right now:** evaluation-first retrieval and agents ([Atlas](https://github.com/Arya-Apr/Adaptive-Retrieval-Router), Entitle) and privacy-preserving edge orchestration ([AEO](https://github.com/Arya-Apr/AEO/tree/updated-aeo-26/06))
+- 🔭 **Right now:** evaluation-first retrieval and agents ([Atlas](https://github.com/Arya-Apr/Adaptive-Retrieval-Router), [Entitle](https://github.com/Arya-Apr/Project-Entitle)) and privacy-preserving edge orchestration ([AEO](https://github.com/Arya-Apr/AEO/tree/updated-aeo-26/06))
 - 🧱 **Day to day:** Java with Spring Boot, NestJS, Kafka and RabbitMQ, React front ends
 - 🌱 **Learning:** Go and Azure (docs open in another tab, as always)
 - 📍 **Based in:** Dublin, Ireland (the weather doubles as chaos testing)
@@ -143,7 +143,33 @@ I like the unglamorous parts of building with AI: deterministic rules where the 
 
 &nbsp;
 
-**Entitle** *(All-Ireland National AI Hackathon, August 2026, [on GitLab](https://gitlab.com/arya49/project-entitle))*: an agentic benefits-discovery platform. An MCP server exposes official Irish government sources as controlled tools, deterministic rules decide eligibility, and the LLM only picks the next question and explains the outcome. Source provenance, confidence thresholds, sensitive-data minimisation and human review sit around every answer. Deployed on GCP with an OpenAI reasoning model.
+<div align="center">
+
+[![Entitle: a customer web app, a Django backend that validates every model output, an agent service with four allow-listed tools, a scheduler for official pages and PostgreSQL, with a nine-stage GitLab CI pipeline and 1,473 backend, 582 Jest and 145 Playwright tests](https://raw.githubusercontent.com/Arya-Apr/Arya-Apr/main/assets/entitle-map.svg)](https://github.com/Arya-Apr/Project-Entitle)
+
+</div>
+
+**[Entitle · Agentic Benefits Platform](https://github.com/Arya-Apr/Project-Entitle)** *(All-Ireland National AI Hackathon, August 2026)*: a white-label agent for banking apps that finds the Irish public entitlements a customer may qualify for (such as the HSE GP visit card and medical card, or the Department of Social Protection's Fuel Allowance), asks only for the facts that are missing, explains the value and moves the customer towards a claim-ready application. Deterministic rules decide eligibility; the model only chooses the next question and explains the result, and the backend validates what it says before a customer sees it. Each result links back to the official page it was transcribed from, the model only sees a redacted context, and a human reviews every rule change before it is published. *It was a team build. My part was CI/CD, GCP deployment and integration, and directing Claude Code while reviewing, testing and validating the API responses for every change.*
+
+`Python` `Django` `TypeScript` `Expo` `PostgreSQL` `Docker` `GitLab CI/CD` `Terraform` `Google Cloud Run` `Jest` `Playwright`
+
+<details>
+<summary><b>Under the hood, the CI/CD pipeline and tests</b></summary>
+
+<img src="https://raw.githubusercontent.com/Arya-Apr/Arya-Apr/main/assets/reveal-entitle.png" alt="" width="100%">
+
+- **Five services, three networks:** a Django 5 backend owns the rules, data and audit trail; a stdlib-only agent service is the only thing that talks to the model provider; a scheduler watches the official pages; PostgreSQL and an Expo web front end complete the five. The agent and scheduler have no database credentials and no route to PostgreSQL, and a platform test asserts that the backend holds no model key.
+- **The model assists, it never decides:** the agent reaches only four allow-listed backend tools (anything else is refused before a URL is built) and cannot submit answers, change facts, run rules or file a claim. The backend checks its output against a schema and the rule version's approved citations, and if the agent is down the deterministic routes keep working.
+- **Official sources, human-reviewed:** the scheduler fetches the publishers' pages politely (cadence floored at 300 seconds, a self-identifying bot user-agent, `robots.txt` obeyed when it discovers pages), keeps each fetch as an immutable content-addressed snapshot and reports changes to the backend as change proposals. A reviewer approves and publishes every rule version in a console; a second reviewer role can decide but not publish.
+- **Privacy and audit:** application answers are encrypted field by field (Fernet, with key rotation), the audit trail is append-only (PostgreSQL triggers on top of the service layer), commands take idempotency keys, and revoking consent blocks discovery and drops bank-derived facts from new assessments.
+- **Voice and form filling:** the browser opens its own WebRTC voice session with the model provider on a ticket that lives about a minute (consent-gated, 30 sessions per customer per hour, provider key never in the browser). Answers are read into the exact shape of one form field, validated against a 74-field Working Family Payment spec, and a demo browser extension fills the official form on click but never submits it.
+- **CI/CD:** GitLab CI runs on every branch and merge request: it checks migration and form-spec drift, lints and type-checks the front end, runs the backend, agent, contract and Jest tests and builds all four images with throw-away secrets. Staging deploys to Cloud Run (with Cloud SQL, Secret Manager and a Cloud Run job for the scheduler) are gated to main and authenticate with Workload Identity Federation, so no service-account key is stored in CI. Terraform manages the registry, secrets and IAM bindings.
+- **Tests:** 1,473 backend tests, 582 Jest tests, 145 Playwright tests across 19 specs (desktop and mobile layouts, keyboard accessibility), 40 agent-service tests and platform contract tests. The Playwright suite caught a real bug: a successful answer's confirmation was overwritten by a "nothing to answer" state.
+- **Where it stops:** the Compose stack is for development and demos (the repo lists its production gaps), the Playwright suite runs against a contract-faithful mock backend rather than the live API, and the form-filling extension is a demo whose target site's terms have not been checked.
+
+</details>
+
+&nbsp;
 
 **Dublin Bus Delay Prediction** *(DCU machine-learning group project, I owned model training)*: an ETL pipeline over GTFS static, GTFS-Realtime and Open-Meteo weather data (50,000+ merged observations) with weather joined from the closest earlier hour to avoid future-data leakage. Tuned XGBoost reached a test RMSE of 162.65 s (R² 0.618) and beat tuned LightGBM (170.4 s); delays above 20 minutes were the hardest to predict.
 
@@ -202,7 +228,7 @@ I like the unglamorous parts of building with AI: deterministic rules where the 
 ## Every repository, explained
 
 <details>
-<summary><b>All 23 repositories (click to expand)</b></summary>
+<summary><b>All 24 repositories (click to expand)</b></summary>
 
 <img src="https://raw.githubusercontent.com/Arya-Apr/Arya-Apr/main/assets/reveal-repos.png" alt="" width="100%">
 
@@ -212,6 +238,7 @@ I like the unglamorous parts of building with AI: deterministic rules where the 
 |---|---|---|
 | [Adaptive-Retrieval-Router](https://github.com/Arya-Apr/Adaptive-Retrieval-Router) | Atlas: routes Azure developer questions to nothing, the installed SDK index, live Microsoft Learn docs, or both; scored on 28 hand-labelled queries | Python, FastAPI, LangGraph, SQLite FTS5, MCP, Next.js |
 | [AEO](https://github.com/Arya-Apr/AEO) | Privacy-preserving agentic edge orchestration for smart-room cooling (latest code on the `updated-aeo-26/06` branch) | Python, FastAPI, LangGraph, PyTorch, Stable-Baselines3 |
+| [Project-Entitle](https://github.com/Arya-Apr/Project-Entitle) | Entitle: a white-label agent that finds Irish public entitlements; Django backend, constrained agent service, scheduler, Expo front end, GitLab CI/CD and Cloud Run deployment (hackathon team project) | Python, Django, TypeScript, Expo, PostgreSQL, Docker |
 | [Echo-Chamber-Effect](https://github.com/Arya-Apr/Echo-Chamber-Effect) | "Mining the Mob": Reddit attention vs abnormal returns in GameStop (group project) | Jupyter, pandas, statsmodels, XGBoost |
 | [adk-samples](https://github.com/Arya-Apr/adk-samples) | Fork of Google's Agent Development Kit sample agents | Python, Java |
 
