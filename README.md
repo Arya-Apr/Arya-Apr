@@ -88,31 +88,36 @@ I like the unglamorous parts of building with AI: deterministic rules where the 
 
 <div align="center">
 
-[![Atlas: routes a question to nothing, the installed SDK index, live Microsoft Learn docs, or both. 85.7% routing accuracy against 42.9% for an always-RAG baseline](https://raw.githubusercontent.com/Arya-Apr/Arya-Apr/main/assets/atlas-router.svg)](https://github.com/Arya-Apr/Adaptive-Retrieval-Router)
+[![Atlas: a fine-tuned gate routes each question to expert agents for the installed SDK, live Microsoft Learn docs or both, over hybrid vector retrieval with reranking. 85.7% routing accuracy against 42.9% for an always-RAG baseline, retrieval MRR 0.438 to 0.660, gate latency 900 ms to 59 ms](https://raw.githubusercontent.com/Arya-Apr/Arya-Apr/main/assets/atlas-router.svg)](https://github.com/Arya-Apr/Adaptive-Retrieval-Router)
 
 </div>
 
-**[Atlas · Adaptive Retrieval Router](https://github.com/Arya-Apr/Adaptive-Retrieval-Router)**: Azure Python developers often need two different answers in one search: what *their installed SDK* supports and what Microsoft recommends *today*. Atlas uses a Next.js interface and one FastAPI and LangGraph workflow to choose between no lookup, a local index of the installed SDK, Microsoft's public Learn MCP server, or both.
+**[Atlas · Adaptive Retrieval Router](https://github.com/Arya-Apr/Adaptive-Retrieval-Router)**: Azure Python developers often need two different answers in one search: what *their installed SDK* supports and what Microsoft recommends *today*. Atlas began as a router between a local index and Microsoft's public Learn MCP server, and has grown in three phases: a **Qdrant vector index with hybrid retrieval and a cross-encoder reranker**, a **LangGraph orchestrator where a gate activates up to two of three expert agents** (installed SDK, live docs, synthesis) and a deterministic judge checks every citation, and a **LoRA-fine-tuned gate** that replaces a prompted LLM. Every step is measured against a baseline, and the write-up says where it does not help.
 
-`Python` `FastAPI` `LangGraph` `SQLite FTS5` `MCP` `Next.js` `Redis (optional cache)`
+`Python` `FastAPI` `LangGraph` `Qdrant` `SQLite FTS5` `MCP` `PyTorch` `LoRA (PEFT)` `Ollama` `Next.js` `Redis (optional cache)`
 
 <details>
-<summary><b>Under the hood, results and where it failed</b></summary>
+<summary><b>Under the hood: the pipeline, three phases, results and where it failed</b></summary>
 
 <img src="https://raw.githubusercontent.com/Arya-Apr/Arya-Apr/main/assets/reveal-atlas.png" alt="" width="100%">
 
-- **Index:** rebuilt on startup from the installed Azure Identity and Blob Storage packages: 256 entries, each with symbol, docstring, package version and Microsoft Learn citation. One transaction replaces the index and checks row count and citation uniqueness before commit. Queries use stemming, weighted BM25 and SQL snippet extraction.
-- **Hybrid search:** merges the two sources with reciprocal rank, de-duplicates by URL and returns up to ten citations. If Microsoft Learn is unavailable, it returns the indexed matches with a warning.
-- **Results** (a small benchmark that I wrote myself):
+- **Phase 1, hybrid retrieval:** the 256 installed-SDK entries (symbol, docstring, version, Microsoft Learn citation) are indexed twice: BM25 over SQLite FTS5, and dense vectors in **Qdrant** (`BAAI/bge-small-en-v1.5`, 384-d, run locally so queries never leave the machine). The two top-20 lists are merged with **reciprocal rank fusion** (k=60), then a **cross-encoder** (`ms-marco-MiniLM-L-6-v2`) re-scores the merged 20 and the top 5 come back. Collection names embed a hash of the model and documents, so a changed SDK or model re-indexes itself, and if the vector index or reranker fails the request falls back to the next-best strategy with a warning. Qdrant runs embedded, so there is no service to start, and the same client talks to a server when one is configured.
+- **Phase 2, expert agents:** `/v1/ask` replaces the single classifier with a sparse mixture of experts. A gate scores three experts from 0 to 1 and runs the top one (two when the runner-up scores at least 0.5, none for a greeting). The `sdk` expert owns hybrid retrieval and can inspect a symbol's real signature in the installed package; the `live` expert drives the Microsoft Learn MCP server and can read a result page; `synthesis` merges both for comparison questions. Each expert has a bounded tool loop (at most 4 model calls) and a timeout. A **deterministic judge** (no model call) renumbers citations, flags low confidence instead of asserting it, and removes any cited symbol that is not in the installed package. The agent model is local Ollama.
+- **Phase 3, fine-tuning:** the gate is `Qwen3-0.6B` with a **LoRA adapter** (r=16, all linear layers) and a 3-way sigmoid head, trained on a local RTX 4060 (the whole hyper-parameter grid takes under three minutes). Rank, learning rate and epochs were picked on a validation split, and the test split and the 28 frozen queries were each evaluated once per seed (5 seeds). A contrastively tuned embedder was tried as well.
+- **Results** (small hand-labelled sets, so read the sizes):
 
-  | Metric | Queries | Atlas | Baseline |
-  |---|---:|---:|---|
-  | Correct routing decision | 28 | 24/28 (85.7%) | 12/28 (42.9%), always choose RAG |
-  | Target SDK symbol in the top 5 | 12 | 9/12 (75.0%) | 7/12 (58.3%), title-only BM25 |
-  | Mean reciprocal rank at 10 | 12 | 0.438 | 0.383, title-only BM25 |
+  | Metric | Queries | Before | After |
+  |---|---:|---|---|
+  | Correct routing | 28 | 12/28, always choose RAG | 24/28 (85.7%) |
+  | Target in the top 5 | 12 | 7/12, title-only BM25 | 11/12, hybrid with rerank |
+  | MRR@10 | 12 | 0.383 title-only, 0.438 BM25 | **0.660** hybrid with rerank |
+  | MRR@10 (development set) | 108 | 0.680, BM25 | 0.802, hybrid with rerank |
+  | Gate decision time | per query | about 900 ms, prompted LLM | **59 ms**, LoRA gate |
+  | Gate exact match (expanded test) | 39 | 0.692, prompted LLM | 0.908 ± 0.048, mean of 5 seeds |
 
-- **Where it failed:** release-freshness questions ("new features in the November release?") skipped the live lookup; "compare `DefaultAzureCredential` with the newest guidance" went to MCP instead of hybrid; and BM25 missed `BlobClient.download_blob` in the top ten for "download a blob into a stream".
-- **Reproduce:** `python evaluation/run.py` and `python -m pytest -q`; per-query predictions are in `evaluation/results.json`.
+- **Read it honestly:** hybrid beats BM25 with statistical support (paired bootstrap), but reranking over hybrid is **not** shown to help (the interval crosses zero) and costs far more latency. On the 28 independently written queries the tuned gate is only level with the prompted one (0.886 against 0.893); its gain is on a test split written in the same style as its training data, and what it clearly fixes is the weak comparison class (8 correct to 14 of 16) at roughly 15 times the speed. The tuned embedder made no measurable difference to the shipped pipeline, so it stays opt-in. The 108-query set was written with an AI coding assistant and is a development set, not independent evidence.
+- **Where it failed:** release-freshness questions ("new features in the November release?") skipped the live lookup; "compare `DefaultAzureCredential` with the newest guidance" went to MCP instead of both sources; and a few paraphrases (for example `BlobClient.set_immutability_policy`) are still missed by every strategy.
+- **Reproduce:** `python evaluation/run.py` and `python -m pytest -q` (71 tests, using scripted stand-in models, so no Ollama is needed); training is `python training/train_gate.py grid` then `final`. The trained weights are git-ignored, but every per-seed result is committed under `training/results/`.
 
 </details>
 
@@ -236,7 +241,7 @@ I like the unglamorous parts of building with AI: deterministic rules where the 
 
 | Repository | What it is | Stack |
 |---|---|---|
-| [Adaptive-Retrieval-Router](https://github.com/Arya-Apr/Adaptive-Retrieval-Router) | Atlas: routes Azure developer questions to nothing, the installed SDK index, live Microsoft Learn docs, or both; scored on 28 hand-labelled queries | Python, FastAPI, LangGraph, SQLite FTS5, MCP, Next.js |
+| [Adaptive-Retrieval-Router](https://github.com/Arya-Apr/Adaptive-Retrieval-Router) | Atlas: routes Azure developer questions to expert agents (installed SDK, live Microsoft Learn docs, synthesis) over hybrid Qdrant + BM25 retrieval with reranking and a LoRA-fine-tuned gate; scored on hand-labelled queries | Python, FastAPI, LangGraph, Qdrant, SQLite FTS5, PyTorch, MCP, Next.js |
 | [AEO](https://github.com/Arya-Apr/AEO) | Privacy-preserving agentic edge orchestration for smart-room cooling (latest code on the `updated-aeo-26/06` branch) | Python, FastAPI, LangGraph, PyTorch, Stable-Baselines3 |
 | [Project-Entitle](https://github.com/Arya-Apr/Project-Entitle) | Entitle: a white-label agent that finds Irish public entitlements; Django backend, constrained agent service, scheduler, Expo front end, GitLab CI/CD and Cloud Run deployment (hackathon team project) | Python, Django, TypeScript, Expo, PostgreSQL, Docker |
 | [Echo-Chamber-Effect](https://github.com/Arya-Apr/Echo-Chamber-Effect) | "Mining the Mob": Reddit attention vs abnormal returns in GameStop (group project) | Jupyter, pandas, statsmodels, XGBoost |
