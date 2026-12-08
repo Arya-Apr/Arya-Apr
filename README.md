@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/Arya-Apr/Arya-Apr/main/assets/hero.svg" alt="Arya Rana, software engineer in Dublin: agentic RAG, backends and data work" width="100%">
+<img src="https://raw.githubusercontent.com/Arya-Apr/Arya-Apr/main/assets/hero.svg" alt="Arya Rana, AI and Software Engineer in Dublin: agentic RAG, backends and data work" width="100%">
 
 <a href="#featured-projects"><img src="https://raw.githubusercontent.com/Arya-Apr/Arya-Apr/main/assets/btn-projects.svg" alt="Projects" height="40"></a>
 <a href="#toolbox"><img src="https://raw.githubusercontent.com/Arya-Apr/Arya-Apr/main/assets/btn-toolbox.svg" alt="Toolbox" height="40"></a>
